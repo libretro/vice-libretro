@@ -750,13 +750,10 @@ bool dc_save_disk_toggle(dc_storage* dc, bool file_check, bool select)
    if (!dc)
       return false;
 
-   if (!*full_path)
-      strlcpy(full_path, "vice", sizeof(full_path));
-
    if (file_check)
-      return dc_add_m3u_save_disk(dc, full_path, retro_save_directory, NULL, 0, true);
+      return dc_add_m3u_save_disk(dc, (*full_path ? full_path : "vice"), retro_save_directory, NULL, 0, true);
 
-   dc_add_m3u_save_disk(dc, full_path, retro_save_directory, NULL, 0, false);
+   dc_add_m3u_save_disk(dc, (*full_path ? full_path : "vice"), retro_save_directory, NULL, 0, false);
 
    if (select)
    {
