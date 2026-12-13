@@ -2,7 +2,7 @@
 #include "libretro-core.h"
 #include "libretro-mapper.h"
 #include "libretro-graph.h"
-#include "encodings/utf.h"
+#include "libretro-vkbd.h"
 
 #include "archdep.h"
 #include "main.h"
@@ -55,7 +55,8 @@ bool retro_sound_keep_alive = false;
 /* VKBD */
 extern bool retro_vkbd;
 extern void print_vkbd(void);
-unsigned int opt_vkbd_theme = 0;
+uint8_t opt_vkbd_mode = 0;
+uint8_t opt_vkbd_theme = 0;
 libretro_graph_alpha_t opt_vkbd_alpha = GRAPH_ALPHA_75;
 libretro_graph_alpha_t opt_vkbd_dim_alpha = GRAPH_ALPHA_25;
 
@@ -117,25 +118,21 @@ unsigned int defaultw = WINDOW_WIDTH;
 unsigned int defaulth = WINDOW_HEIGHT;
 unsigned int retrow = WINDOW_WIDTH;
 unsigned int retroh = WINDOW_HEIGHT;
-unsigned int retroXS = 0;
-unsigned int retroYS = 0;
-unsigned int retroXS_offset = 0;
-unsigned int retroYS_offset = 0;
 
 unsigned short int pix_bytes = 2;
 static bool pix_bytes_initialized = false;
 unsigned short int retro_bmp[RETRO_BMP_SIZE] = {0};
 unsigned int retro_bmp_offset = 0;
 
-int crop_id = -1;
-int crop_id_prev = -1;
-unsigned int opt_crop_id = 0;
-unsigned int crop_mode_id = 0;
+int8_t crop_id = -1;
+int8_t crop_id_prev = -1;
+uint8_t opt_crop_id = 0;
+uint8_t crop_mode_id = 0;
 bool crop_delay = true;
+unsigned int retrox_crop = 0;
+unsigned int retroy_crop = 0;
 unsigned int retrow_crop = 0;
 unsigned int retroh_crop = 0;
-int retroXS_crop_offset = 0;
-int retroYS_crop_offset = 0;
 unsigned int opt_aspect_ratio = 0;
 bool opt_aspect_ratio_locked = false;
 static unsigned int manual_crop_top = 0;
@@ -209,8 +206,8 @@ static unsigned int sound_volume_counter = SOUND_VOLUME_COUNTER;
 bool sound_drive_mute = false;
 unsigned int opt_audio_leak_volume = 0;
 int opt_datasette_sound_volume = 0;
-unsigned int opt_statusbar = 0;
-unsigned int opt_reset_type = 0;
+uint8_t opt_statusbar = 0;
+uint8_t opt_reset_type = 0;
 bool opt_keyrah_keypad = false;
 bool opt_keyboard_pass_through = false;
 unsigned int opt_keyboard_keymap = KBD_INDEX_POS;
@@ -3556,6 +3553,21 @@ static void retro_set_core_options()
 #endif
       },
       {
+         "vice_vkbd_mode",
+         "OSD > Virtual KBD Mode",
+         "Virtual KBD Mode",
+         "Keyboard location can be moved by pressing D-Pad while holding RetroPad A.",
+         NULL,
+         "osd",
+         {
+            { "full", "Full" },
+            { "bottom", "Bottom" },
+            { "top", "Top" },
+            { NULL, NULL },
+         },
+         "full"
+      },
+      {
          "vice_vkbd_theme",
          "OSD > Virtual KBD Theme",
          "Virtual KBD Theme",
@@ -3565,14 +3577,14 @@ static void retro_set_core_options()
          {
             { "auto", "Automatic (shadow)" },
             { "auto_outline", "Automatic (outline)" },
-            { "brown", "Brown (shadow)" },
-            { "brown_outline", "Brown (outline)" },
             { "beige", "Beige (shadow)" },
             { "beige_outline", "Beige (outline)" },
-            { "dark", "Dark (shadow)" },
-            { "dark_outline", "Dark (outline)" },
+            { "brown", "Brown (shadow)" },
+            { "brown_outline", "Brown (outline)" },
             { "light", "Light (shadow)" },
             { "light_outline", "Light (outline)" },
+            { "dark", "Dark (shadow)" },
+            { "dark_outline", "Dark (outline)" },
             { NULL, NULL },
          },
          "auto"
@@ -4472,7 +4484,7 @@ static void retro_set_core_options()
          "vice_mapper_a",
          "RetroPad > A",
          "A",
-         "Unmapped defaults to 2nd fire button.\nVKBD: Toggle transparency. Remapping to non-keyboard keys overrides VKBD function!",
+         "Unmapped defaults to 2nd fire button.\nVKBD: Toggle transparency. Hold+D-Pad: Move location. Remapping to non-keyboard keys overrides VKBD function!",
          NULL,
          "retropad",
          {{ NULL, NULL }},
@@ -4482,7 +4494,7 @@ static void retro_set_core_options()
          "vice_mapper_y",
          "RetroPad > Y",
          "Y",
-         "VKBD: Toggle 'ShiftLock'. Remapping to non-keyboard keys overrides VKBD function!",
+         "VKBD: Toggle 'ShiftLock'. Long press: Quick mapping. Longer press: Clear mapping. Remapping to non-keyboard keys overrides VKBD function!",
          NULL,
          "retropad",
          {{ NULL, NULL }},
@@ -5270,7 +5282,7 @@ void retro_set_options_display(void)
    struct retro_core_option_display option_display;
    bool manual_crop = true;
 
-   option_display.visible = (crop_id == CROP_MANUAL);
+   option_display.visible = (opt_crop_id == CROP_MANUAL);
    manual_crop = option_display.visible;
 
    option_display.key = "vice_manual_crop_top";
@@ -5286,7 +5298,7 @@ void retro_set_options_display(void)
    option_display.key = "vice_crop_mode";
    environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
 
-   option_display.visible = (crop_id == CROP_AUTO || crop_id == CROP_AUTO_DISABLE);
+   option_display.visible = (opt_crop_id == CROP_AUTO || opt_crop_id == CROP_AUTO_DISABLE);
    option_display.key = "vice_crop_delay";
    environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
 
@@ -6112,6 +6124,7 @@ static void update_variables(void)
          log_resources_set_int("C128ColumnKey", c128columnkey);
 
       vice_opt.C128ColumnKey = c128columnkey;
+      c128_vdc = !c128columnkey;
    }
 
    GET_VAR("c128_vdc_ram")
@@ -6470,20 +6483,23 @@ static void update_variables(void)
 
    GET_VAR("crop")
    {
-      if      (!strcmp(var.value, "disabled"))     crop_id = CROP_NONE;
-      else if (!strcmp(var.value, "small"))        crop_id = CROP_SMALL;
-      else if (!strcmp(var.value, "medium"))       crop_id = CROP_MEDIUM;
-      else if (!strcmp(var.value, "maximum"))      crop_id = CROP_MAXIMUM;
-      else if (!strcmp(var.value, "manual"))       crop_id = CROP_MANUAL;
-      else if (!strcmp(var.value, "auto"))         crop_id = CROP_AUTO;
-      else if (!strcmp(var.value, "auto_disable")) crop_id = CROP_AUTO_DISABLE;
+      uint8_t opt_crop_id_prev = opt_crop_id;
 
-      opt_crop_id = crop_id;
+      if      (!strcmp(var.value, "disabled"))     opt_crop_id = CROP_NONE;
+      else if (!strcmp(var.value, "small"))        opt_crop_id = CROP_SMALL;
+      else if (!strcmp(var.value, "medium"))       opt_crop_id = CROP_MEDIUM;
+      else if (!strcmp(var.value, "maximum"))      opt_crop_id = CROP_MAXIMUM;
+      else if (!strcmp(var.value, "manual"))       opt_crop_id = CROP_MANUAL;
+      else if (!strcmp(var.value, "auto"))         opt_crop_id = CROP_AUTO;
+      else if (!strcmp(var.value, "auto_disable")) opt_crop_id = CROP_AUTO_DISABLE;
+
+      if (opt_crop_id != opt_crop_id_prev)
+         crop_id = opt_crop_id;
    }
 
    GET_VAR("crop_mode")
    {
-      int crop_mode_id_prev = crop_mode_id;
+      uint8_t crop_mode_id_prev = crop_mode_id;
 
       if      (!strcmp(var.value, "both"))       crop_mode_id = CROP_MODE_BOTH;
       else if (!strcmp(var.value, "vertical"))   crop_mode_id = CROP_MODE_VERTICAL;
@@ -7035,22 +7051,34 @@ static void update_variables(void)
 #if !defined(__X64DTV__)
    GET_VAR("reset")
    {
-      if      (!strcmp(var.value, "autostart")) opt_reset_type = 0;
-      else if (!strcmp(var.value, "soft"))      opt_reset_type = 1;
-      else if (!strcmp(var.value, "hard"))      opt_reset_type = 2;
-      else if (!strcmp(var.value, "freeze"))    opt_reset_type = 3;
+      if      (!strcmp(var.value, "autostart")) opt_reset_type = RESET_TYPE_AUTOSTART;
+      else if (!strcmp(var.value, "soft"))      opt_reset_type = RESET_TYPE_SOFT;
+      else if (!strcmp(var.value, "hard"))      opt_reset_type = RESET_TYPE_HARD;
+      else if (!strcmp(var.value, "freeze"))    opt_reset_type = RESET_TYPE_FREEZE;
    }
 #endif
 
+   GET_VAR("vkbd_mode")
+   {
+      uint8_t opt_vkbd_mode_prev = opt_vkbd_mode;
+
+      if      (strstr(var.value, "full"))   opt_vkbd_mode = VKBD_MODE_FULL;
+      else if (strstr(var.value, "bottom")) opt_vkbd_mode = VKBD_MODE_BOTTOM;
+      else if (strstr(var.value, "top"))    opt_vkbd_mode = VKBD_MODE_TOP;
+
+      if (opt_vkbd_mode != opt_vkbd_mode_prev)
+         retro_vkbd_mode = opt_vkbd_mode;
+   }
+
    GET_VAR("vkbd_theme")
    {
-      if      (strstr(var.value, "auto"))    opt_vkbd_theme = 0;
-      else if (strstr(var.value, "brown"))   opt_vkbd_theme = 1;
-      else if (strstr(var.value, "beige"))   opt_vkbd_theme = 2;
-      else if (strstr(var.value, "dark"))    opt_vkbd_theme = 3;
-      else if (strstr(var.value, "light"))   opt_vkbd_theme = 4;
+      if      (strstr(var.value, "auto"))    opt_vkbd_theme = VKBD_THEME_AUTO;
+      else if (strstr(var.value, "beige"))   opt_vkbd_theme = VKBD_THEME_BEIGE;
+      else if (strstr(var.value, "brown"))   opt_vkbd_theme = VKBD_THEME_BROWN;
+      else if (strstr(var.value, "light"))   opt_vkbd_theme = VKBD_THEME_LIGHT;
+      else if (strstr(var.value, "dark"))    opt_vkbd_theme = VKBD_THEME_DARK;
 
-      if      (strstr(var.value, "outline")) opt_vkbd_theme |= 0x80;
+      if      (strstr(var.value, "outline")) opt_vkbd_theme |= VKBD_THEME_OUTLINE;
    }
 
    GET_VAR("vkbd_transparency")
@@ -7979,7 +8007,9 @@ float retro_get_aspect_ratio(unsigned int width, unsigned int height, bool pixel
 void update_geometry(int mode)
 {
    struct retro_system_av_info system_av_info;
-   bool update_av_info  = false;
+   bool update_av_info = false;
+   int retrox_crop_offset = 0;
+   int retroy_crop_offset = 0;
 
    defaultw = retrow;
    defaulth = retroh;
@@ -7996,10 +8026,8 @@ void update_geometry(int mode)
          crop_id_prev        = -1;
          retrow_crop         = retrow;
          retroh_crop         = retroh;
-         retroXS_crop_offset = 0;
-         retroYS_crop_offset = 0;
-         retroXS_offset      = 0;
-         retroYS_offset      = 0;
+         retrox_crop         = 0;
+         retroy_crop         = 0;
          retro_bmp_offset    = 0;
 
          system_av_info.geometry.base_width   = retrow;
@@ -8119,15 +8147,15 @@ void update_geometry(int mode)
                retrow_crop = retrow - crop_width;
                retroh_crop = retroh - crop_height;
 
-               retroXS_crop_offset  = (crop_width  > 1) ? (crop_width  / 2) : 0;
-               retroYS_crop_offset  = (crop_height > 1) ? (crop_height / 2) : 0;
+               retrox_crop_offset  = (crop_width  > 1) ? (crop_width  / 2) : 0;
+               retroy_crop_offset  = (crop_height > 1) ? (crop_height / 2) : 0;
 #if defined(__X64__) || defined(__X64SC__) || defined(__X64DTV__) || defined(__X128__) || defined(__XSCPU64__) || defined(__XCBM5x0__)
-               retroYS_crop_offset -= (retro_region == RETRO_REGION_PAL) ? 1 : 0;
+               retroy_crop_offset -= (retro_region == RETRO_REGION_PAL) ? 1 : 0;
 #elif defined(__XVIC__)
-               retroXS_crop_offset -= (retro_region == RETRO_REGION_PAL) ? 0 : -8;
-               retroYS_crop_offset -= (retro_region == RETRO_REGION_PAL) ? 2 : 3;
+               retrox_crop_offset -= (retro_region == RETRO_REGION_PAL) ? 0 : -8;
+               retroy_crop_offset -= (retro_region == RETRO_REGION_PAL) ? 2 : 3;
 #elif defined(__XPLUS4__)
-               retroYS_crop_offset -= (retro_region == RETRO_REGION_PAL) ? 4 : 3;
+               retroy_crop_offset -= (retro_region == RETRO_REGION_PAL) ? 4 : 3;
 #endif
                switch (crop_id)
                {
@@ -8135,18 +8163,18 @@ void update_geometry(int mode)
                   case CROP_AUTO_DISABLE:
                      /* Reset autocentering depending on mode */
                      if (crop_height > 0 && vice_raster.first_line >= 0)
-                        retroYS_crop_offset = vice_raster.first_line + (crop_height - crop_height_o) / 2;
+                        retroy_crop_offset = vice_raster.first_line + (crop_height - crop_height_o) / 2;
                      break;
                }
 
                /* No negative offsets */
-               retroXS_crop_offset = (retroXS_crop_offset > 0) ? retroXS_crop_offset : 0;
-               retroYS_crop_offset = (retroYS_crop_offset > 0) ? retroYS_crop_offset : 0;
+               retrox_crop_offset = (retrox_crop_offset > 0) ? retrox_crop_offset : 0;
+               retroy_crop_offset = (retroy_crop_offset > 0) ? retroy_crop_offset : 0;
 #if 0
                printf("crop: dar=%f par=%f - x=%3d y=%3d, osx=%2d osy=%2d, f=%3d l=%3d = %3dx%3d = %f * %f = %f\n",
                      crop_dar, crop_par,
                      crop_width, crop_height,
-                     retroXS_crop_offset, retroYS_crop_offset,
+                     retrox_crop_offset, retroy_crop_offset,
                      vice_raster.first_line, vice_raster.last_line,
                      retrow_crop, retroh_crop,
                      ((float)retrow_crop / (float)retroh_crop),
@@ -8156,26 +8184,26 @@ void update_geometry(int mode)
                break;
 
             case CROP_MANUAL:
-               crop_width          = manual_crop_left + manual_crop_right;
-               crop_height         = manual_crop_top  + manual_crop_bottom;
+               crop_width         = manual_crop_left + manual_crop_right;
+               crop_height        = manual_crop_top  + manual_crop_bottom;
 
-               retrow_crop         = retrow - crop_width;
-               retroh_crop         = retroh - crop_height;
-               retroXS_crop_offset = manual_crop_left;
-               retroYS_crop_offset = manual_crop_top;
+               retrow_crop        = retrow - crop_width;
+               retroh_crop        = retroh - crop_height;
+               retrox_crop_offset = manual_crop_left;
+               retroy_crop_offset = manual_crop_top;
                break;
 
             case CROP_NONE:
-               retrow_crop         = retrow;
-               retroh_crop         = retroh;
-               retroXS_crop_offset = 0;
-               retroYS_crop_offset = 0;
+               retrow_crop        = retrow;
+               retroh_crop        = retroh;
+               retrox_crop_offset = 0;
+               retroy_crop_offset = 0;
                break;
          }
 
-         retroXS_offset   = retroXS_crop_offset;
-         retroYS_offset   = retroYS_crop_offset;
-         retro_bmp_offset = (retroXS_offset * (pix_bytes >> 1)) + (retroYS_offset * (retrow << (pix_bytes >> 2)));
+         retrox_crop      = retrox_crop_offset;
+         retroy_crop      = retroy_crop_offset;
+         retro_bmp_offset = (retrox_crop * (pix_bytes >> 1)) + (retroy_crop * (retrow << (pix_bytes >> 2)));
 
          system_av_info.geometry.base_width   = retrow_crop;
          system_av_info.geometry.base_height  = retroh_crop;
@@ -8494,13 +8522,14 @@ void retro_run(void)
    }
 
    /* Update geometry if model or crop mode changes */
+   /* Crop mode also change happens in retrodep video_canvas_refresh() to prevent VKBD jumping */
    if ((defaultw == retrow && defaulth == retroh) && crop_id != crop_id_prev)
       update_geometry(1);
    else if (defaultw != retrow || defaulth != retroh)
       update_geometry(0);
 
    /* Virtual keyboard */
-   /* Moved to retrodep video_canvas_refresh() in order to stop flashing during warping */
+   /* Moved to retrodep video_canvas_refresh() to stop flashing during warping */
 
    /* Statusbar message timer */
    if (statusbar_message_timer > 0)

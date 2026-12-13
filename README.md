@@ -33,6 +33,7 @@ Supported platforms: Linux, Windows, Apple, Android, emscripten, Switch, Vita
 |-----------------|-------------------------|
 | B / Enter       | Keypress                |
 | A               | Toggle transparency     |
+| A + D-Pad       | Move location           |
 | Y (Short)       | Toggle ShiftLock        |
 | Y (Long)        | Quick map button        |
 | Y (Very long)   | Quick clear button      |

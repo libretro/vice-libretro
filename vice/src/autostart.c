@@ -84,7 +84,7 @@
 #include "vsync.h"
 
 #ifdef __LIBRETRO__
-extern unsigned int retro_warpmode;
+extern uint8_t retro_warpmode;
 extern int tape_counter;
 extern int tape_found_counter;
 #endif

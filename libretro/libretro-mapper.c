@@ -52,11 +52,11 @@ static void retro_mouse_move(unsigned j, int x, int y)
 int mapper_keys[RETRO_MAPPER_LAST] = {0};
 static long mapper_keys_pressed_time = 0;
 static int mapper_flag[RETRO_DEVICES][128] = {0};
+uint8_t retro_warpmode = 0;
 bool retro_capslock = false;
 #if defined(__X128__)
 bool c128_capslock = false;
 #endif
-unsigned int retro_warpmode = 0;
 
 unsigned int cur_port = 2;
 static int cur_port_prev = -1;
@@ -64,7 +64,7 @@ bool cur_port_locked = false;
 unsigned int mouse_value[2 + 1] = {0};
 unsigned int mouse_speed[4] = {0};
 
-bool retro_statusbar = 0;
+bool retro_statusbar = false;
 extern unsigned char statusbar_text[RETRO_PATH_MAX];
 extern float retro_refresh;
 
@@ -97,8 +97,8 @@ extern float opt_analogmouse_speed_left;
 extern float opt_analogmouse_speed_right;
 bool datasette_hotkeys = false;
 
-extern unsigned int opt_reset_type;
-extern unsigned int opt_crop_id;
+extern uint8_t opt_reset_type;
+extern uint8_t opt_crop_id;
 extern bool opt_keyboard_pass_through;
 extern unsigned int opt_aspect_ratio;
 extern bool opt_aspect_ratio_locked;
@@ -119,8 +119,8 @@ int retro_ui_get_pointer_state(int *px, int *py, unsigned int *pbuttons)
 
    *px = input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_X);
    *py = input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_Y);
-   *px = (int)((*px + 0x7fff) * retrow_crop / 0xffff + retroXS_offset);
-   *py = (int)((*py + 0x7fff) * retroh_crop / 0xffff + retroYS_offset);
+   *px = (int)((*px + 0x7fff) * retrow_crop / 0xffff + retrox_crop);
+   *py = (int)((*py + 0x7fff) * retroh_crop / 0xffff + retroy_crop);
 
    if (opt_joyport_pointer_color > -1)
    {
@@ -216,7 +216,7 @@ void emu_function(int function)
          toggle_vkbd();
          return;
       case EMU_STATUSBAR:
-         retro_statusbar = (retro_statusbar) ? 0 : 1;
+         retro_statusbar = (retro_statusbar) ? false : true;
          resources_set_int("SDLStatusbar", retro_statusbar);
          break;
       case EMU_JOYPORT:
@@ -237,17 +237,25 @@ void emu_function(int function)
          break;
       case EMU_RESET:
          /* Cart freeze requires a cart */
-         if (opt_reset_type == 3 && mem_cartridge_type == CARTRIDGE_NONE)
+         if (opt_reset_type == RESET_TYPE_FREEZE && mem_cartridge_type == CARTRIDGE_NONE)
             break;
          emu_reset(-1);
          /* Statusbar notification */
          switch (opt_reset_type)
          {
             default:
-            case 0: snprintf(tmp_str, sizeof(tmp_str), "Autostart"); break;
-            case 1: snprintf(tmp_str, sizeof(tmp_str), "Soft reset"); break;
-            case 2: snprintf(tmp_str, sizeof(tmp_str), "Hard reset"); break;
-            case 3: snprintf(tmp_str, sizeof(tmp_str), "Freeze"); break;
+            case RESET_TYPE_AUTOSTART:
+               snprintf(tmp_str, sizeof(tmp_str), "Autostart");
+               break;
+            case RESET_TYPE_SOFT:
+               snprintf(tmp_str, sizeof(tmp_str), "Soft reset");
+               break;
+            case RESET_TYPE_HARD:
+               snprintf(tmp_str, sizeof(tmp_str), "Hard reset");
+               break;
+            case RESET_TYPE_FREEZE:
+               snprintf(tmp_str, sizeof(tmp_str), "Freeze");
+               break;
          }
          statusbar_message_show(4, "%s", tmp_str);
          break;
@@ -454,10 +462,6 @@ void process_key(uint8_t disable_keys)
 
       if (retro_key_event_state[i] && !retro_key_state[i])
       {
-         /* Skip keydown if VKBD is active */
-         if (retro_vkbd && i != RETROK_CAPSLOCK)
-            continue;
-
          retro_key_state[i] = 1;
          retro_key_down(i);
       }

@@ -138,21 +138,25 @@ extern unsigned short int pix_bytes;
 #define AUTOLOADWARP_TAPE 0x02
 #define AUTOLOADWARP_MUTE 0x04
 
+/* Reset types */
+#define RESET_TYPE_AUTOSTART 0
+#define RESET_TYPE_SOFT      1
+#define RESET_TYPE_HARD      2
+#define RESET_TYPE_FREEZE    3
+
 /* Variables */
 extern unsigned int retro_renderloop;
-extern unsigned int retroXS;
-extern unsigned int retroYS;
-extern unsigned int retroXS_offset;
-extern unsigned int retroYS_offset;
+extern unsigned int defaultw;
+extern unsigned int defaulth;
 extern unsigned int retrow;
 extern unsigned int retroh;
+extern unsigned int retrox_crop;
+extern unsigned int retroy_crop;
 extern unsigned int retrow_crop;
 extern unsigned int retroh_crop;
-extern int retroXS_crop_offset;
-extern int retroYS_crop_offset;
 
-extern unsigned int statusbar_message_timer;
-extern unsigned int opt_statusbar;
+extern uint8_t statusbar_message_timer;
+extern uint8_t opt_statusbar;
 extern unsigned int cur_port;
 extern unsigned int retro_region;
 extern int request_model_set;
@@ -164,9 +168,9 @@ extern int tape_control;
 extern int tape_motor;
 extern int tape_found_counter;
 
-extern unsigned int retro_warpmode;
-extern int crop_id;
-extern int crop_id_prev;
+extern uint8_t retro_warpmode;
+extern int8_t crop_id;
+extern int8_t crop_id_prev;
 extern bool crop_delay;
 
 #define CROP_NONE            0
@@ -196,7 +200,8 @@ extern bool crop_delay;
 #if defined(__X128__)
 #define CROP_VDC_WIDTH_MAX   640
 #define CROP_VDC_HEIGHT_MAX  200
-#define CROP_VDC_TOP_BORDER  44
+#define CROP_VDC_TOP_BORDER_PAL  39
+#define CROP_VDC_TOP_BORDER_NTSC 19
 #define CROP_VDC_LEFT_BORDER 108
 #endif
 #elif defined(__XVIC__)

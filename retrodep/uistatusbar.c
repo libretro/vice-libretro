@@ -65,6 +65,8 @@ extern dc_storage *dc;
 extern int vic20mem_forced;
 #endif
 
+uint8_t statusbar_message_timer = 0;
+
 /* ----------------------------------------------------------------- */
 /* static functions/variables */
 
@@ -134,7 +136,6 @@ static void display_speed(void)
     }
 }
 
-unsigned int statusbar_message_timer = 0;
 static int drive_enabled[NUM_DISK_UNITS] = {0};
 static int drive_empty[NUM_DISK_UNITS] = {0};
 static int drive_pwm[NUM_DISK_UNITS] = {0};
@@ -616,8 +617,7 @@ static void display_joyport(void)
     if (vice_opt.UserportJoyType == -1)
 #endif
     {
-        int offset_multi = ceil((retrow - retrow_crop + 8) / 16.0f);
-        int offset = 7 - offset_multi;
+        int offset = 3;
 
         for (int i = 0; i < offset + 1; i++)
             tmplen += snprintf(tmpstr + tmplen, sizeof(tmpstr) - tmplen, "%1s", "");
@@ -826,12 +826,12 @@ void uistatusbar_draw(void)
     /* Statusbar position */
     x = 0;
     if (opt_statusbar & STATUSBAR_TOP)
-        y = retroYS_crop_offset + led_padding + 1;
+        y = retroy_crop + led_padding + 1;
     else
-        y = retroh_crop + retroYS_crop_offset - 8 - led_padding;
+        y = retroh_crop + retroy_crop - 8 - led_padding;
 
     /* Statusbar background */
-    int bkg_x      = retroXS_offset;
+    int bkg_x      = retrox_crop;
     int bkg_y      = y - (led_padding * 2);
     int bkg_width  = retrow_crop;
     int bkg_height = 9 + (led_padding * 2);
@@ -859,7 +859,7 @@ void uistatusbar_draw(void)
         led_width += LED_WIDTH(4) - char_scale_x;
 
     /* LED horizontal start */
-    led_x = retroXS_crop_offset + retrow_crop - led_width + char_scale_x - 1;
+    led_x = retrox_crop + retrow_crop - led_width + char_scale_x - 1;
 
     /* Basic mode statusbar background */
     if (opt_statusbar & STATUSBAR_BASIC && !statusbar_message_timer)
@@ -1060,11 +1060,11 @@ void uistatusbar_draw(void)
         int graph_bg = (i >= STATUSBAR_TAPE_POS) ? GRAPH_BG_OUTLINE : (c & 0x80) ? GRAPH_BG_ALL : GRAPH_BG_NONE;
 
         /* Right alignment for tape/drive/power */
-        int x_align = retroXS_offset;
+        int x_align = retrox_crop;
 #if defined(__XVIC__)
         /* VIC-20 crop horizontal centering shenanigans */
-        if (i >= STATUSBAR_TAPE_POS && retroXS_offset && retro_region != RETRO_REGION_PAL)
-            x_align -= retroXS_crop_offset;
+        if (i >= STATUSBAR_TAPE_POS && retrox_crop && retro_region != RETRO_REGION_PAL)
+            x_align -= retrox_crop;
 #endif
         if (i >= STATUSBAR_TAPE_POS)
             x_align += x_align_offset + retrow_crop - (MAX_STATUSBAR_LEN * char_width);

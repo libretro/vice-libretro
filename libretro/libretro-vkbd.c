@@ -1,16 +1,26 @@
 #include "libretro-core.h"
+#include "libretro-mapper.h"
 #include "libretro-graph.h"
 #include "libretro-vkbd.h"
-#include "libretro-mapper.h"
 
-#include "kbd.h"
-#include "keyboard.h"
-#include "keymap.h"
+#define VKBDX 11
+#ifdef __X128__
+#define VKBDY 8
+#else
+#define VKBDY 7
+#endif
 
+#define VKBDX_GAP_POS (VKBDX - 1)
+#define VKBDY_GAP_POS 0
+
+#define FONT_SIZE 6
+
+extern bool retro_statusbar;
 bool retro_vkbd = false;
+uint8_t retro_vkbd_mode = 0;
+static int8_t retro_vkbd_ready = 0;
 static bool retro_vkbd_page = false;
 static bool retro_vkbd_transparent = true;
-signed char retro_vkbd_ready = 0;
 static int vkflag[10] = {0};
 
 #ifdef __X128__
@@ -40,6 +50,8 @@ static int vkbd_x_min = 0;
 static int vkbd_x_max = 0;
 static int vkbd_y_min = 0;
 static int vkbd_y_max = 0;
+static int vkbd_x_pad = 0;
+static int vkbd_y_pad = 0;
 
 long vkbd_mapping_active = 0;
 static int vkbd_mapping_key = 0;
@@ -77,7 +89,6 @@ typedef struct
 static const retro_vkeys vkeys[VKBDX * VKBDY * 2] =
 {
 #ifdef __X128__
-
    /* C128 extra */
    { "ESC","ESC",RETROK_F1 },
    { "TAB","TAB",RETROK_F2 },
@@ -86,7 +97,7 @@ static const retro_vkeys vkeys[VKBDX * VKBDY * 2] =
    { {}   ,{}   ,-1 },
    { "HELP","HELP",RETROK_F5 },
    { "LINE\1FEED","LINE\1FEED",RETROK_F6 },
-   { "4080\1DSPL","4080\1DSPL",RETROK_F7 },
+   { "40\180","40\180",RETROK_F7 },
    { "NO\1SCRL","NO\1SCRL",RETROK_F8 },
    { {}   ,{}   ,-1 },
    { {15} ,{15} ,VKBD_NUMPAD },
@@ -160,8 +171,8 @@ static const retro_vkeys vkeys[VKBDX * VKBDY * 2] =
    { {24} ,{24} ,RETROK_LCTRL },
    { "RUN\1STOP","RUN\1STOP",RETROK_ESCAPE },
    { "SHFT\1LOCK","SHFT\1LOCK",VKBD_SHIFTLOCK },
-   { {'S','H','F','T','\1',27},{'S','H','F','T','\1',27},RETROK_LSHIFT },
-   { {'S','H','F','T','\1',' ',' ',' ',29},{'S','H','F','T','\1',' ',' ',' ',29},RETROK_RSHIFT },
+   { {27,'S','H'},{27,'S','H'},RETROK_LSHIFT },
+   { {29,'S','H'},{29,'S','H'},RETROK_RSHIFT },
    { "RSTR","RSTR",RETROK_PAGEUP },
    { "CLR\1HOME","CLR\1HOME",RETROK_HOME },
    { "INST\1DEL","INST\1DEL",RETROK_BACKSPACE },
@@ -190,7 +201,7 @@ static const retro_vkeys vkeys[VKBDX * VKBDY * 2] =
    { {}   ,{}   ,-1 },
    { "HELP","HELP",RETROK_F5 },
    { "LINE\1FEED","LINE\1FEED",RETROK_F6 },
-   { "4080\1DSPL","4080\1DSPL",RETROK_F7 },
+   { "40\180","40\180",RETROK_F7 },
    { "NO\1SCRL","NO\1SCRL",RETROK_F8 },
    { {}   ,{}   ,-1 },
    { {15} ,{15} ,VKBD_NUMPAD },
@@ -264,8 +275,8 @@ static const retro_vkeys vkeys[VKBDX * VKBDY * 2] =
    { {24} ,{24} ,RETROK_LCTRL },
    { "RUN\1STOP","RUN\1STOP",RETROK_ESCAPE },
    { "SHFT\1LOCK","SHFT\1LOCK",VKBD_SHIFTLOCK },
-   { {'S','H','F','T','\1',27},{'S','H','F','T','\1',27},RETROK_LSHIFT },
-   { {'S','H','F','T','\1',' ',' ',' ',29},{'S','H','F','T','\1',' ',' ',' ',29},RETROK_RSHIFT },
+   { {27,'S','H'},{27,'S','H'},RETROK_LSHIFT },
+   { {29,'S','H'},{29,'S','H'},RETROK_RSHIFT },
    { "RSTR","RSTR",RETROK_PAGEUP },
    { "CLR\1HOME","CLR\1HOME",RETROK_HOME },
    { "INST\1DEL","INST\1DEL",RETROK_BACKSPACE },
@@ -285,9 +296,7 @@ static const retro_vkeys vkeys[VKBDX * VKBDY * 2] =
    { {28} ,{28} ,RETROK_DOWN },
    { {29} ,{29} ,RETROK_RIGHT },
    { "TRBF","CROP",VKBD_TURBO_CROP }, /* Toggle turbo fire / Toggle crop mode */
-
-#else
-
+#else /* __X128__ */
    /* 0 */
    { "1"  ,"!"  ,RETROK_1 },
    { "2"  ,"\"" ,RETROK_2 },
@@ -355,7 +364,7 @@ static const retro_vkeys vkeys[VKBDX * VKBDY * 2] =
    { "."  ,">"  ,RETROK_PERIOD },
    { "/"  ,"?"  ,RETROK_SLASH },
 #ifdef __XPLUS4__
-   { "HELP","F7" ,RETROK_F8 },
+   { "HELP","F7",RETROK_F8 },
 #else
    { "f7" ,"f8" ,RETROK_F7 },
 #endif
@@ -381,8 +390,8 @@ static const retro_vkeys vkeys[VKBDX * VKBDY * 2] =
    { {24} ,{24} ,RETROK_LCTRL },
    { "RUN\1STOP","RUN\1STOP",RETROK_ESCAPE },
    { "SHFT\1LOCK","SHFT\1LOCK",VKBD_SHIFTLOCK },
-   { {'S','H','F','T','\1',27},{'S','H','F','T','\1',27},RETROK_LSHIFT },
-   { {'S','H','F','T','\1',' ',' ',' ',29},{'S','H','F','T','\1',' ',' ',' ',29},RETROK_RSHIFT },
+   { {27,'S','H'},{27,'S','H'},RETROK_LSHIFT },
+   { {29,'S','H'},{29,'S','H'},RETROK_RSHIFT },
    { "RSTR","RSTR",RETROK_PAGEUP },
    { "CLR\1HOME","CLR\1HOME",RETROK_HOME },
    { "INST\1DEL","INST\1DEL",RETROK_BACKSPACE },
@@ -402,36 +411,59 @@ static const retro_vkeys vkeys[VKBDX * VKBDY * 2] =
    { {28} ,{28} ,RETROK_DOWN },
    { {29} ,{29} ,RETROK_RIGHT },
    { "TRBF","CROP",VKBD_TURBO_CROP }, /* Toggle turbo fire / Toggle crop mode */
-
 #endif
 };
 
+/* Text centering */
 static int BKG_PADDING(const char* str)
 {
-   unsigned font_width_default = (retrow >= 704) ? 12 : 6;
-   unsigned len = strlen(str);
-   unsigned padding = 0;
-   unsigned i = 0;
+   unsigned font_width = (retrow >= 704) ? FONT_SIZE * 2 : FONT_SIZE;
+   unsigned len        = strlen(str);
+   unsigned padding    = 0;
+   unsigned i          = 0;
 
+   /* Assume max length with linebreak */
    if (strchr(str, '\1'))
       len = 4;
 
    for (i = 0; i < len; i++)
    {
-      unsigned font_width;
+      unsigned width;
 
       if (str[i] >= 'a' && str[i] <= 'z')
-         font_width = font_width_default - 2;
+         width = font_width - 2;
       else
-         font_width = font_width_default;
+         width = font_width;
 
-      padding -= (font_width / 2);
+      padding -= (width / 2);
    }
 
-   if (retrow > 704)
+   /* Hi-res offset */
+   if (retrow >= 704)
       padding--;
 
    return padding;
+}
+
+/* Text abbreviation for single line */
+static void vkbd_string_shrink(char* string)
+{
+   char tmp_str[11];
+   char *token;
+   char *token_prev;
+
+   if (!strchr(string, '\1'))
+      return;
+
+   strlcpy(tmp_str, string, sizeof(tmp_str));
+   token = strtok(tmp_str, "\1");
+   token_prev = token;
+   while (token != NULL)
+   {
+      token_prev = token;
+      token = strtok(NULL, "\1");
+   }
+   snprintf(string, sizeof(string), "%c/%c", tmp_str[0], token_prev[0]);
 }
 
 /* Alternate color keys */
@@ -472,20 +504,19 @@ void print_vkbd(void)
    int page                          = (retro_vkbd_page) ? VKBDX * VKBDY : 0;
    int x                             = 0;
    int y                             = 0;
+   int statusbar_height              = 10;
 
    int XKEY                          = 0;
    int YKEY                          = 0;
    int XTEXT                         = 0;
    int YTEXT                         = 0;
    int XOFFSET                       = 0;
-   int XPADDING                      = 0;
    int YOFFSET                       = 0;
+   int XPADDING                      = 0;
    int YPADDING                      = 0;
    int XKEYSPACING                   = 1;
    int YKEYSPACING                   = 1;
 
-   int BKG_PADDING_X_DEFAULT         = -3;
-   int BKG_PADDING_Y_DEFAULT         = -3;
    int BKG_PADDING_X                 = 0;
    int BKG_PADDING_Y                 = 0;
    int BKG_COLOR                     = 0;
@@ -495,7 +526,6 @@ void print_vkbd(void)
    int BKG_COLOR_TAPE                = 0;
    int BKG_COLOR_SEL                 = 0;
    int BKG_COLOR_ACTIVE              = 0;
-   int BRD_COLOR                     = 0;
 
    int FONT_MAX                      = 10;
    int FONT_WIDTH                    = 1;
@@ -506,10 +536,11 @@ void print_vkbd(void)
 
    char string[11]                   = {0};
    unsigned theme                    = opt_vkbd_theme;
-   if (theme & 0x80)
+
+   if (theme & VKBD_THEME_OUTLINE)
    {
       text_outline = true;
-      theme &= ~0x80;
+      theme &= ~VKBD_THEME_OUTLINE;
    }
 
    if (!theme)
@@ -524,142 +555,123 @@ void print_vkbd(void)
          case C64MODEL_C64C_PAL:
          case C64MODEL_C64C_NTSC:
          case C64MODEL_C64_GS:
-            theme = 2;
+            theme = VKBD_THEME_BEIGE;
             break;
          default:
-            theme = 1;
+            theme = VKBD_THEME_BROWN;
             break;
       }
 #elif defined(__XVIC__)
-      theme = 1;
+      theme = VKBD_THEME_BROWN;
 #elif defined(__XPLUS4__) || defined(__X128__)
-      theme = 2;
+      theme = VKBD_THEME_BEIGE;
 #else
-      theme = 3;
+      theme = VKBD_THEME_DARK;
 #endif
    }
 
    switch (theme)
    {
       default:
-      case 1: /* C64 brown */
+      case VKBD_THEME_BEIGE:
+         BKG_COLOR_NORMAL  = (pix_bytes == 4) ? COLOR_BEIGE_32 : COLOR_BEIGE_16;
+         BKG_COLOR_ALT     = (pix_bytes == 4) ? COLOR_BEIGEALT_32 : COLOR_BEIGEALT_16;
+         BKG_COLOR_EXTRA   = (pix_bytes == 4) ? COLOR_100_32 : COLOR_100_16;
+         BKG_COLOR_TAPE    = (pix_bytes == 4) ? COLOR_TAPE_32 : COLOR_TAPE_16;
+         BKG_COLOR_SEL     = (pix_bytes == 4) ? COLOR_40_32 : COLOR_40_16;
+         BKG_COLOR_ACTIVE  = (pix_bytes == 4) ? COLOR_WHITE_32 : COLOR_WHITE_16;
+         FONT_COLOR_NORMAL = (pix_bytes == 4) ? COLOR_BLACK_32 : COLOR_BLACK_16;
+         FONT_COLOR_SEL    = (pix_bytes == 4) ? COLOR_WHITE_32 : COLOR_WHITE_16;
+         break;
+
+      case VKBD_THEME_LIGHT:
+         BKG_COLOR_NORMAL  = (pix_bytes == 4) ? COLOR_180_32 : COLOR_180_16;
+         BKG_COLOR_ALT     = (pix_bytes == 4) ? COLOR_140_32 : COLOR_140_16;
+         BKG_COLOR_EXTRA   = (pix_bytes == 4) ? COLOR_100_32 : COLOR_100_16;
+         BKG_COLOR_TAPE    = (pix_bytes == 4) ? COLOR_140_32 : COLOR_140_16;
+         BKG_COLOR_SEL     = (pix_bytes == 4) ? COLOR_40_32 : COLOR_40_16;
+         BKG_COLOR_ACTIVE  = (pix_bytes == 4) ? COLOR_WHITE_32 : COLOR_WHITE_16;
+         FONT_COLOR_NORMAL = (pix_bytes == 4) ? COLOR_BLACK_32 : COLOR_BLACK_16;
+         FONT_COLOR_SEL    = (pix_bytes == 4) ? COLOR_WHITE_32 : COLOR_WHITE_16;
+         break;
+
+      case VKBD_THEME_BROWN:
          BKG_COLOR_NORMAL  = (pix_bytes == 4) ? COLOR_BROWN_32 : COLOR_BROWN_16;
          BKG_COLOR_ALT     = (pix_bytes == 4) ? COLOR_BROWNGRAY_32 : COLOR_BROWNGRAY_16;
          BKG_COLOR_EXTRA   = (pix_bytes == 4) ? COLOR_BROWNLITE_32 : COLOR_BROWNLITE_16;
          BKG_COLOR_TAPE    = (pix_bytes == 4) ? COLOR_TAPE_32 : COLOR_TAPE_16;
-         BKG_COLOR_SEL     = (pix_bytes == 4) ? COLOR_180_32 : COLOR_180_16;
+         BKG_COLOR_SEL     = (pix_bytes == 4) ? COLOR_200_32 : COLOR_200_16;
          BKG_COLOR_ACTIVE  = (pix_bytes == 4) ? COLOR_BROWNDARK_32 : COLOR_BROWNDARK_16;
          FONT_COLOR_NORMAL = (pix_bytes == 4) ? COLOR_WHITE_32 : COLOR_WHITE_16;
          FONT_COLOR_SEL    = (pix_bytes == 4) ? COLOR_BLACK_32 : COLOR_BLACK_16;
          break;
 
-      case 3: /* Dark */
+      case VKBD_THEME_DARK:
          BKG_COLOR_NORMAL  = (pix_bytes == 4) ? COLOR_32_32 : COLOR_32_16;
          BKG_COLOR_ALT     = (pix_bytes == 4) ? COLOR_64_32 : COLOR_64_16;
          BKG_COLOR_EXTRA   = (pix_bytes == 4) ? COLOR_16_32 : COLOR_16_16;
          BKG_COLOR_TAPE    = (pix_bytes == 4) ? COLOR_64_32 : COLOR_64_16;
-         BKG_COLOR_SEL     = (pix_bytes == 4) ? COLOR_180_32 : COLOR_180_16;
+         BKG_COLOR_SEL     = (pix_bytes == 4) ? COLOR_200_32 : COLOR_200_16;
          BKG_COLOR_ACTIVE  = (pix_bytes == 4) ? COLOR_10_32 : COLOR_10_16;
          FONT_COLOR_NORMAL = (pix_bytes == 4) ? COLOR_WHITE_32 : COLOR_WHITE_16;
          FONT_COLOR_SEL    = (pix_bytes == 4) ? COLOR_BLACK_32 : COLOR_BLACK_16;
          break;
-
-      case 2: /* C64C beige */
-         BKG_COLOR_NORMAL  = (pix_bytes == 4) ? COLOR_BEIGE_32 : COLOR_BEIGE_16;
-         BKG_COLOR_ALT     = (pix_bytes == 4) ? COLOR_BEIGEDARK_32 : COLOR_BEIGEDARK_16;
-         BKG_COLOR_EXTRA   = (pix_bytes == 4) ? COLOR_100_32 : COLOR_100_16;
-         BKG_COLOR_TAPE    = (pix_bytes == 4) ? COLOR_TAPE_32 : COLOR_TAPE_16;
-         BKG_COLOR_SEL     = (pix_bytes == 4) ? COLOR_40_32 : COLOR_40_16;
-         BKG_COLOR_ACTIVE  = (pix_bytes == 4) ? COLOR_250_32 : COLOR_250_16;
-         FONT_COLOR_NORMAL = (pix_bytes == 4) ? COLOR_BLACK_32 : COLOR_BLACK_16;
-         FONT_COLOR_SEL    = (pix_bytes == 4) ? COLOR_WHITE_32 : COLOR_WHITE_16;
-         break;
-
-      case 4: /* Light */
-         BKG_COLOR_NORMAL  = (pix_bytes == 4) ? COLOR_220_32 : COLOR_220_16;
-         BKG_COLOR_ALT     = (pix_bytes == 4) ? COLOR_160_32 : COLOR_160_16;
-         BKG_COLOR_EXTRA   = (pix_bytes == 4) ? COLOR_100_32 : COLOR_100_16;
-         BKG_COLOR_TAPE    = (pix_bytes == 4) ? COLOR_160_32 : COLOR_160_16;
-         BKG_COLOR_SEL     = (pix_bytes == 4) ? COLOR_40_32 : COLOR_40_16;
-         BKG_COLOR_ACTIVE  = (pix_bytes == 4) ? COLOR_250_32 : COLOR_250_16;
-         FONT_COLOR_NORMAL = (pix_bytes == 4) ? COLOR_BLACK_32 : COLOR_BLACK_16;
-         FONT_COLOR_SEL    = (pix_bytes == 4) ? COLOR_WHITE_32 : COLOR_WHITE_16;
-         break;
    }
-
-   BRD_COLOR = (pix_bytes == 4) ? COLOR_10_32 : COLOR_10_16;
 
    memset(graphed, 0, sizeof(graphed));
 
 #if defined(__XVIC__)
    /* VIC */
-   XOFFSET  = 0;
-   YOFFSET  = 0;
-   XPADDING = 116;
+   /* Odd/even crop width shenanigans */
+   if (crop_id && retrow_crop % 2 != 0)
+      XOFFSET += 1;
 
    if (retro_region == RETRO_REGION_NTSC)
    {
-      XOFFSET  = 8;
+      if (!crop_id)
+         XOFFSET += 8;
       YOFFSET  = -1;
-      XPADDING = 68;
    }
 #elif defined(__XCBM2__) || defined(__XPET__)
    /* CRTC */
-   XOFFSET  = 0;
-   YOFFSET  = 1;
-   XPADDING = 74;
-
    if (retrow >= 704)
       FONT_WIDTH *= 2;
-#elif defined(__XPLUS4__)
-   /* TED */
-   XOFFSET  = 0;
-   XPADDING = 74;
-#else
-   /* VIC-II */
-   XOFFSET  = 0;
-   YOFFSET  = 1;
-   XPADDING = 74;
-#if defined(__X128__)
-   /* Difference due to VKBD height difference */
-   if (retro_region == RETRO_REGION_NTSC)
-      YOFFSET  = 2;
-
+#elif defined(__X128__)
    /* VDC */
    if (retrow >= 704)
    {
-      XOFFSET     = 2;
-      XPADDING    = 120;
-      XPADDING   *= 2;
       FONT_WIDTH *= 2;
-
-      if (retro_region == RETRO_REGION_NTSC || retroh == 240)
-         YOFFSET  = 7;
+      XOFFSET = XKEYSPACING;
    }
 #endif
-#endif
 
-   /* Vertical centering calculations */
+   XOFFSET      += retrox_crop;
+   XOFFSET      -= XKEYSPACING;
+
+   int XSIDE     = ((CROP_WIDTH_MAX) * FONT_WIDTH) / VKBDX;
+   int YSIDE     = ((CROP_HEIGHT_MAX - statusbar_height * 2) * FONT_HEIGHT) / VKBDY;
+
+   vkbd_x_pad    = (VKBDX_GAP_POS) ? 1 : 0;
+   vkbd_y_pad    = (VKBDY_GAP_POS) ? 1 : 0;
+
+   /* Small mode */
+   if (retro_vkbd_mode)
    {
-      int crop_top_border = (retroh - CROP_HEIGHT_MAX) / 2;
-
-      /* Bonus 10 for statusbar */
-      YPADDING = (crop_top_border + 10) * 2;
-
-      /* Vertical centering offset required if both borders are not used */
-      if (retroYS_offset && retroYS_offset < crop_top_border)
-      {
-         int leftover = retroh - retroh_crop - crop_top_border - retroYS_offset;
-         if (leftover > 0)
-            YOFFSET -= (crop_top_border - retroYS_offset) / 2;
-      }
+      XKEYSPACING = YKEYSPACING = 0;
+      YSIDE /= 2;
+      YSIDE -= FONT_HEIGHT * 5;
+#if defined(__X128__) || defined(__XVIC__)
+      YSIDE += FONT_HEIGHT;
+#endif
    }
 
-   int XSIDE     = (retrow - XPADDING) / VKBDX;
-   int YSIDE     = (retroh - YPADDING) / VKBDY;
+   XPADDING      = retrow_crop - (XSIDE * VKBDX);
+   YPADDING      = retroh_crop + (retroy_crop * 2) - (YSIDE * VKBDY);
 
    int XBASEKEY  = (XPADDING > 0) ? (XPADDING / 2) : 0;
    int YBASEKEY  = (YPADDING > 0) ? (YPADDING / 2) : 0;
+   XBASEKEY     += FONT_WIDTH  - XKEYSPACING;
+   YBASEKEY     += FONT_HEIGHT - YKEYSPACING;
 
    int XBASETEXT = XBASEKEY + (XSIDE / 2);
    int YBASETEXT = YBASEKEY + (YSIDE / 2);
@@ -667,20 +679,55 @@ void print_vkbd(void)
    int x_gap = 0;
    int y_gap = 0;
 
-   int vkbd_x_gap_pad = VKBDX_GAP_PAD * FONT_WIDTH;
-   int vkbd_y_gap_pad = VKBDY_GAP_PAD * FONT_HEIGHT;
+   int vkbd_x_gap_pad = vkbd_x_pad * FONT_WIDTH;
+   int vkbd_y_gap_pad = vkbd_y_pad * FONT_HEIGHT;
 
    XOFFSET -= (vkbd_x_gap_pad / 2);
    YOFFSET -= (vkbd_y_gap_pad / 2);
 
+#if defined(__XVIC__)
+   /* Small mode gap spacing removal */
+   if (retro_vkbd_mode && vkbd_x_gap_pad)
+      vkbd_x_gap_pad = 0;
+#else
+   /* Full mode gap spacing fill */
+   if (vkbd_x_gap_pad)
+      vkbd_x_gap_pad += XKEYSPACING;
+#endif
+
+   /* Small mode location */
+   if (retro_vkbd_mode)
+   {
+      int location_offset = 0;
+      int vkbd_height = (YSIDE * VKBDY) + YKEYSPACING + vkbd_y_pad;
+
+      if (retro_vkbd_mode == VKBD_MODE_BOTTOM)
+      {
+         if (retro_statusbar && opt_statusbar & STATUSBAR_BOTTOM)
+            location_offset = statusbar_height + FONT_HEIGHT;
+         YOFFSET = retroh_crop + retroy_crop - vkbd_height - YBASEKEY - location_offset;
+      }
+      else if (retro_vkbd_mode == VKBD_MODE_TOP)
+      {
+         if (retro_statusbar && opt_statusbar & STATUSBAR_TOP)
+            location_offset = statusbar_height + FONT_HEIGHT;
+         YOFFSET = retroy_crop - YBASEKEY + location_offset;
+      }
+   }
+
    /* Coordinates */
    vkbd_x_min = XOFFSET + XBASEKEY + XKEYSPACING;
-   vkbd_x_max = XOFFSET - XBASEKEY - XKEYSPACING + retrow;
+   vkbd_x_max = XOFFSET + XBASEKEY + (XSIDE * VKBDX);
    vkbd_y_min = YOFFSET + YBASEKEY + YKEYSPACING;
    vkbd_y_max = YOFFSET + YBASEKEY + (YSIDE * VKBDY);
 
    vkbd_x_max += vkbd_x_gap_pad;
    vkbd_y_max += vkbd_y_gap_pad;
+
+   vkbd_x_min = (vkbd_x_min < XKEYSPACING) ? XKEYSPACING : vkbd_x_min;
+   vkbd_y_min = (vkbd_y_min < YKEYSPACING) ? YKEYSPACING : vkbd_y_min;
+   vkbd_x_max = (vkbd_x_max > retrow) ? retrow : vkbd_x_max;
+   vkbd_y_max = (vkbd_y_max > retroh) ? retroh : vkbd_y_max;
 
    /* Opacity */
    BKG_ALPHA = (retro_vkbd_transparent) ? ALPHA : GRAPH_ALPHA_100;
@@ -699,13 +746,13 @@ void print_vkbd(void)
    for (x = 0; x < VKBDX; x++)
    {
       x_gap = 0;
-      if (VKBDX_GAP_POS && VKBDX_GAP_PAD && x >= VKBDX_GAP_POS)
+      if (VKBDX_GAP_POS && vkbd_x_pad && x >= VKBDX_GAP_POS)
          x_gap = vkbd_x_gap_pad;
 
       for (y = 0; y < VKBDY; y++)
       {
          y_gap = 0;
-         if (VKBDY_GAP_POS && VKBDY_GAP_PAD && y >= VKBDY_GAP_POS)
+         if (VKBDY_GAP_POS && vkbd_y_pad && y >= VKBDY_GAP_POS)
             y_gap = vkbd_y_gap_pad;
 
          /* Default key color */
@@ -746,8 +793,8 @@ void print_vkbd(void)
           ||(retro_capslock && vkeys[(y * VKBDX) + x + page].value == VKBD_SHIFTLOCK)
           ||(retro_key_state_internal[current_key])
 #ifdef __X128__
-          ||(c128_vdc && vkeys[(y * VKBDX) + x + page].value == key_ctrl_column4080) /* 40/80 display toggle */
-          ||(c128_capslock && vkeys[(y * VKBDX) + x + page].value == key_ctrl_caps) /* Caps Lock toggle */
+          ||(c128_capslock && vkeys[(y * VKBDX) + x + page].value == RETROK_F4) /* Caps Lock toggle */
+          ||(c128_vdc && vkeys[(y * VKBDX) + x + page].value == RETROK_F7) /* 40/80 display toggle */
 #endif
           ||(vkflag[RETRO_DEVICE_ID_JOYPAD_START] && vkeys[(y * VKBDX) + x + page].value == RETROK_RETURN)
           ||(vkflag[RETRO_DEVICE_ID_JOYPAD_X]     && vkeys[(y * VKBDX) + x + page].value == RETROK_SPACE)
@@ -756,22 +803,12 @@ void print_vkbd(void)
           ||(tape_enabled && tape_control == 3 && vkeys[(y * VKBDX) + x + page].value == VKBD_DATASETTE_RWD))
           && BKG_COLOR != BKG_COLOR_EXTRA && vkeys[(y * VKBDX) + x + page].value != VKBD_RESET)
          {
+            BKG_ALPHA  = (BKG_ALPHA < GRAPH_ALPHA_75) ? GRAPH_ALPHA_75 : BKG_ALPHA;
             FONT_COLOR = FONT_COLOR_NORMAL;
             BKG_COLOR  = BKG_COLOR_ACTIVE;
-
-            switch (BKG_ALPHA)
-            {
-               case GRAPH_ALPHA_0:
-               case GRAPH_ALPHA_25:
-               case GRAPH_ALPHA_50:
-                  BKG_ALPHA = GRAPH_ALPHA_75;
-                  break;
-               case GRAPH_ALPHA_75:
-               case GRAPH_ALPHA_100:
-               default:
-                  /* Do nothing */
-                  break;
-            }
+            if (     vkey_sticky1 == vkeys[(y * VKBDX) + x + page].value
+                  || vkey_sticky2 == vkeys[(y * VKBDX) + x + page].value)
+               BKG_COLOR = BKG_COLOR_EXTRA;
          }
 
          /* Key string */
@@ -782,16 +819,22 @@ void print_vkbd(void)
                (!shifted) ? vkeys[(y * VKBDX) + x + page].normal
                           : vkeys[(y * VKBDX) + x + page].shift);
 
-         /* Key centering */
-         BKG_PADDING_X = BKG_PADDING_X_DEFAULT;
-         BKG_PADDING_Y = BKG_PADDING_Y_DEFAULT;
+         if (retro_vkbd_mode)
+            vkbd_string_shrink(string);
+
+         /* Tape counter exception centering */
          if (tape_enabled && vkeys[(y * VKBDX) + x + page].value == VKBD_DATASETTE_RESET)
             BKG_PADDING_X = BKG_PADDING("000");
+         /* Text width centering */
          else
             BKG_PADDING_X = BKG_PADDING(string);
 
+         /* Linebreak centering */
          if (strchr(string, '\1'))
-            BKG_PADDING_Y = -6;
+            BKG_PADDING_Y = -FONT_SIZE;
+         /* Text height centering */
+         else
+            BKG_PADDING_Y = -(FONT_SIZE / 2);
 
          /* Key positions */
          XKEY  = x_gap + XOFFSET + XBASEKEY + (x * XSIDE);
@@ -826,7 +869,8 @@ void print_vkbd(void)
          }
 
          /* Key border */
-         draw_box(XKEY+XKEYSPACING-FONT_WIDTH, YKEY+YKEYSPACING-FONT_HEIGHT,
+         if (XKEYSPACING && YKEYSPACING)
+            draw_box(XKEY+XKEYSPACING-FONT_WIDTH, YKEY+YKEYSPACING-FONT_HEIGHT,
                   XSIDE-XKEYSPACING+FONT_WIDTH, YSIDE-YKEYSPACING+FONT_HEIGHT,
                   FONT_WIDTH, FONT_HEIGHT,
                   0, BRD_ALPHA);
@@ -847,19 +891,25 @@ void print_vkbd(void)
       current_key_pos = (vkey_pos_y * VKBDX) + vkey_pos_x + page;
       current_key_val = vkeys[current_key_pos].value;
 
-      /* Pressed key color */
-      if (vkflag[RETRO_DEVICE_ID_JOYPAD_B] && (current_key_val == vkey_sticky1 ||
-                                               current_key_val == vkey_sticky2))
-         ; /* no-op */
-      else if (vkflag[RETRO_DEVICE_ID_JOYPAD_B] || retro_key_state_internal[(current_key_val > 0) ? current_key_val : 0])
-         BKG_COLOR_SEL = BKG_COLOR_ACTIVE;
-      else
+      /* Unpressed selected key color */
+      if (!vkflag[RETRO_DEVICE_ID_JOYPAD_B])
          FONT_COLOR = FONT_COLOR_SEL;
+
+      /* Pressed key color */
+      if (vkflag[RETRO_DEVICE_ID_JOYPAD_B] || retro_key_state_internal[(current_key_val > 0) ? current_key_val : 0])
+         BKG_COLOR_SEL = BKG_COLOR_ACTIVE;
+
+      /* Sticky key color */
+      if (current_key_val == vkey_sticky1 || current_key_val == vkey_sticky2)
+         BKG_COLOR_SEL = BKG_COLOR_EXTRA;
 
       /* Selected key string */
       snprintf(string, sizeof(string), "%s",
             (!shifted) ? vkeys[current_key_pos].normal
                        : vkeys[current_key_pos].shift);
+
+      if (retro_vkbd_mode)
+         vkbd_string_shrink(string);
    }
 
    /* Reset key */
@@ -898,22 +948,24 @@ void print_vkbd(void)
       }
    }
 
-   /* Key centering */
-   BKG_PADDING_X = BKG_PADDING_X_DEFAULT;
-   BKG_PADDING_Y = BKG_PADDING_Y_DEFAULT;
-   BKG_PADDING_X = BKG_PADDING(string);
-
-   if (strchr(string, '\1'))
-      BKG_PADDING_Y = -6;
-
    if (vkey_active)
    {
       x_gap = 0;
-      if (VKBDX_GAP_POS && VKBDX_GAP_PAD && vkey_pos_x >= VKBDX_GAP_POS)
+      if (VKBDX_GAP_POS && vkbd_x_pad && vkey_pos_x >= VKBDX_GAP_POS)
          x_gap = vkbd_x_gap_pad;
       y_gap = 0;
-      if (VKBDY_GAP_POS && VKBDY_GAP_PAD && vkey_pos_y >= VKBDY_GAP_POS)
+      if (VKBDY_GAP_POS && vkbd_y_pad && vkey_pos_y >= VKBDY_GAP_POS)
          y_gap = vkbd_y_gap_pad;
+
+      /* Text width centering */
+      BKG_PADDING_X = BKG_PADDING(string);
+
+      /* Linebreak centering */
+      if (strchr(string, '\1'))
+         BKG_PADDING_Y = -FONT_SIZE;
+      /* Text height centering */
+      else
+         BKG_PADDING_Y = -(FONT_SIZE / 2);
 
       /* Selected key position */
       XKEY  = x_gap + XOFFSET + XBASEKEY + (vkey_pos_x * XSIDE);
@@ -937,23 +989,17 @@ void print_vkbd(void)
 
    /* Gap backgrounds */
    if (VKBDX_GAP_POS)
-      draw_fbox(XOFFSET+XBASEKEY+(VKBDX_GAP_POS * XSIDE)+FONT_WIDTH, vkbd_y_min-FONT_HEIGHT,
-                vkbd_x_gap_pad-FONT_WIDTH, vkbd_y_max-vkbd_y_min+(FONT_HEIGHT * 2),
+      draw_fbox(XOFFSET+XBASEKEY+(VKBDX_GAP_POS * XSIDE)+XKEYSPACING, vkbd_y_min-YKEYSPACING,
+                vkbd_x_gap_pad-XKEYSPACING, vkbd_y_max-vkbd_y_min+(YKEYSPACING * 2),
                 0, BRD_ALPHA);
 
    if (VKBDY_GAP_POS)
-   {
-      draw_fbox(vkbd_x_min-FONT_WIDTH, YOFFSET+YBASEKEY+(VKBDY_GAP_POS * YSIDE)+FONT_HEIGHT,
-                vkbd_x_max-vkbd_x_min+FONT_WIDTH-XSIDE-VKBDX_GAP_PAD, vkbd_y_gap_pad-FONT_HEIGHT,
+      draw_fbox(vkbd_x_min-XKEYSPACING, YOFFSET+YBASEKEY+(VKBDY_GAP_POS * YSIDE)+YKEYSPACING,
+                vkbd_x_max-vkbd_x_min-vkbd_x_pad+(XKEYSPACING * 2), vkbd_y_gap_pad-YKEYSPACING,
                 0, BRD_ALPHA);
-#if 0
-      draw_fbox(XOFFSET+XBASEKEY+(VKBDX_GAP_POS * XSIDE)+vkbd_x_gap_pad, YOFFSET+YBASEKEY+(VKBDY_GAP_POS * YSIDE)+FONT_HEIGHT,
-                XSIDE+FONT_WIDTH, vkbd_y_gap_pad-FONT_HEIGHT,
-                0, BRD_ALPHA);
-#endif
-   }
 
    /* Corner dimming */
+   if (!retro_vkbd_mode)
    {
       unsigned corner_y_min = 0;
       unsigned corner_y_max = 0;
@@ -978,8 +1024,8 @@ void print_vkbd(void)
       draw_fbox(0, corner_y_min,
                 vkbd_x_min - XKEYSPACING, corner_y_max,
                 0, BRD_ALPHA);
-      draw_fbox(vkbd_x_max, corner_y_min,
-                retrow - vkbd_x_max , corner_y_max,
+      draw_fbox(vkbd_x_max + XKEYSPACING, corner_y_min,
+                retrow - vkbd_x_max - XKEYSPACING, corner_y_max,
                 0, BRD_ALPHA);
    }
 
@@ -1210,11 +1256,11 @@ static bool input_vkbd_mapper(void)
          goto reset;
    }
    /* Process selection after all buttons are released */
-   else if (joypad_button > -1 && !joypad_bits[0] && !joypad_bits[1] &&
-         abs(joypad_axis[0][AXIS_LX]) < threshold && abs(joypad_axis[0][AXIS_LY]) < threshold &&
-         abs(joypad_axis[0][AXIS_RX]) < threshold && abs(joypad_axis[0][AXIS_RY]) < threshold &&
-         abs(joypad_axis[1][AXIS_LX]) < threshold && abs(joypad_axis[1][AXIS_LY]) < threshold &&
-         abs(joypad_axis[1][AXIS_RX]) < threshold && abs(joypad_axis[1][AXIS_RY]) < threshold)
+   else if (joypad_button > -1 && !joypad_bits[0] && !joypad_bits[1]
+         && abs(joypad_axis[0][AXIS_LX]) < threshold && abs(joypad_axis[0][AXIS_LY]) < threshold
+         && abs(joypad_axis[0][AXIS_RX]) < threshold && abs(joypad_axis[0][AXIS_RY]) < threshold
+         && abs(joypad_axis[1][AXIS_LX]) < threshold && abs(joypad_axis[1][AXIS_LY]) < threshold
+         && abs(joypad_axis[1][AXIS_RX]) < threshold && abs(joypad_axis[1][AXIS_RY]) < threshold)
    {
       char var_key[64];
       char prefix[32];
@@ -1320,8 +1366,8 @@ void input_vkbd(void)
    /* Wait for all inputs to be released */
    if (retro_vkbd_ready < 1)
    {
-      if ((retro_vkbd_ready == 0 && !joypad_bits[0] && !joypad_bits[1]) ||
-           retro_vkbd_ready < 0)
+      if (     (retro_vkbd_ready == 0 && !joypad_bits[0] && !joypad_bits[1])
+            || retro_vkbd_ready < 0)
          retro_vkbd_ready++;
       return;
    }
@@ -1342,21 +1388,21 @@ void input_vkbd(void)
 
    if (p_x != 0 && p_y != 0 && (p_x != last_pointer_x || p_y != last_pointer_y || p_p != last_pointer_p))
    {
-      int px = (int)((p_x + 0x7fff) * retrow_crop / 0xffff + retroXS_offset);
-      int py = (int)((p_y + 0x7fff) * retroh_crop / 0xffff + retroYS_offset);
+      int px = (int)((p_x + 0x7fff) * retrow_crop / 0xffff + retrox_crop);
+      int py = (int)((p_y + 0x7fff) * retroh_crop / 0xffff + retroy_crop);
       bool inside = false;
 
       if (px >= vkbd_x_min && px <= vkbd_x_max && py >= vkbd_y_min && py <= vkbd_y_max)
       {
-         float vkey_width = (float)(vkbd_x_max - vkbd_x_min - VKBDX_GAP_PAD) / VKBDX;
+         float vkey_width = (float)(vkbd_x_max - vkbd_x_min - vkbd_x_pad) / VKBDX;
          vkey_pos_x = ((px - vkbd_x_min) / vkey_width);
          if (VKBDX_GAP_POS && vkey_pos_x >= VKBDX_GAP_POS)
-            vkey_pos_x = ((px - vkbd_x_min + VKBDX_GAP_PAD) / vkey_width);
+            vkey_pos_x = ((px - vkbd_x_min + vkbd_x_pad) / vkey_width);
 
-         float vkey_height = (float)(vkbd_y_max - vkbd_y_min - VKBDY_GAP_PAD) / VKBDY;
+         float vkey_height = (float)(vkbd_y_max - vkbd_y_min - vkbd_y_pad) / VKBDY;
          vkey_pos_y = ((py - vkbd_y_min) / vkey_height);
          if (VKBDY_GAP_POS && vkey_pos_y >= VKBDY_GAP_POS)
-            vkey_pos_y = ((py - vkbd_y_min - VKBDY_GAP_PAD) / vkey_height);
+            vkey_pos_y = ((py - vkbd_y_min - vkbd_y_pad) / vkey_height);
 
          vkey_pos_x = (vkey_pos_x < 0) ? 0 : vkey_pos_x;
          vkey_pos_x = (vkey_pos_x > VKBDX - 1) ? VKBDX - 1 : vkey_pos_x;
@@ -1384,16 +1430,18 @@ void input_vkbd(void)
 
    /* Press Return, RetroPad Start */
    i = RETRO_DEVICE_ID_JOYPAD_START;
-   if (!vkflag[i] && mapper_keys[i] >= 0 && ((joypad_bits[0] & (1 << i)) ||
-                                             (joypad_bits[1] & (1 << i)))
-                                         && !input_state_cb(0, RETRO_DEVICE_KEYBOARD, 0, RETROK_RETURN))
+   if (     !vkflag[i]
+         && mapper_keys[i] >= 0
+         && (  (joypad_bits[0] & (1 << i))
+            || (joypad_bits[1] & (1 << i))))
    {
       vkflag[i] = 1;
       retro_key_down(RETROK_RETURN);
    }
    else
-   if (vkflag[i] && (!(joypad_bits[0] & (1 << i)) &&
-                     !(joypad_bits[1] & (1 << i))))
+   if (     vkflag[i]
+         && (  !(joypad_bits[0] & (1 << i))
+            && !(joypad_bits[1] & (1 << i))))
    {
       vkflag[i] = 0;
       retro_key_up(RETROK_RETURN);
@@ -1401,8 +1449,10 @@ void input_vkbd(void)
 
    /* Toggle ShiftLock / Quick mapper, RetroPad Y */
    i = RETRO_DEVICE_ID_JOYPAD_Y;
-   if (!vkflag[i] && mapper_keys[i] >= 0 && ((joypad_bits[0] & (1 << i)) ||
-                                             (joypad_bits[1] & (1 << i))))
+   if (     !vkflag[i]
+         && mapper_keys[i] >= 0
+         && (  (joypad_bits[0] & (1 << i))
+            || (joypad_bits[1] & (1 << i))))
    {
       vkflag[i] = 1;
       if (vkey_active)
@@ -1413,8 +1463,9 @@ void input_vkbd(void)
       last_vkey_pressed_time = now;
    }
    else
-   if (vkflag[i] && (!(joypad_bits[0] & (1 << i)) &&
-                     !(joypad_bits[1] & (1 << i))))
+   if (     vkflag[i]
+         && (  !(joypad_bits[0] & (1 << i))
+            && !(joypad_bits[1] & (1 << i))))
    {
       vkflag[i] = 0;
 
@@ -1438,41 +1489,74 @@ void input_vkbd(void)
 
    /* Press Space, RetroPad X */
    i = RETRO_DEVICE_ID_JOYPAD_X;
-   if (!vkflag[i] && mapper_keys[i] >= 0 && ((joypad_bits[0] & (1 << i)) ||
-                                             (joypad_bits[1] & (1 << i))))
+   if (     !vkflag[i]
+         && mapper_keys[i] >= 0
+         && (  (joypad_bits[0] & (1 << i))
+            || (joypad_bits[1] & (1 << i))))
    {
       vkflag[i] = 1;
       retro_key_down(RETROK_SPACE);
    }
    else
-   if (vkflag[i] && (!(joypad_bits[0] & (1 << i)) &&
-                     !(joypad_bits[1] & (1 << i))))
+   if (     vkflag[i]
+         && (  !(joypad_bits[0] & (1 << i))
+            && !(joypad_bits[1] & (1 << i))))
    {
       vkflag[i] = 0;
       retro_key_up(RETROK_SPACE);
    }
 
    /* Toggle transparency, RetroPad A */
+   /* Move VKBD, RetroPad A + D-Pad */
    i = RETRO_DEVICE_ID_JOYPAD_A;
-   if (!vkflag[i] && mapper_keys[i] >= 0 && ((joypad_bits[0] & (1 << i)) ||
-                                             (joypad_bits[1] & (1 << i))))
+   if (     !vkflag[i]
+         && mapper_keys[i] >= 0
+         && (  (joypad_bits[0] & (1 << i))
+            || (joypad_bits[1] & (1 << i))))
    {
       vkflag[i] = 1;
-      retro_vkbd_transparent = !retro_vkbd_transparent;
+
+      last_vkey_pressed_time = now;
    }
    else
-   if (vkflag[i] && (!(joypad_bits[0] & (1 << i)) &&
-                     !(joypad_bits[1] & (1 << i))))
+   if (     vkflag[i]
+         && (  !(joypad_bits[0] & (1 << i))
+            && !(joypad_bits[1] & (1 << i))))
    {
       vkflag[i] = 0;
+
+      if (last_vkey_pressed_time != -1)
+         retro_vkbd_transparent = !retro_vkbd_transparent;
+   }
+   else
+   if (     vkflag[i]
+         && (  (joypad_bits[0] & (1 << i))
+            || (joypad_bits[1] & (1 << i))))
+   {
+      if (vkflag[RETRO_DEVICE_ID_JOYPAD_UP])
+      {
+         retro_vkbd_mode = VKBD_MODE_TOP;
+         last_vkey_pressed_time = -1;
+      }
+      else if (vkflag[RETRO_DEVICE_ID_JOYPAD_DOWN])
+      {
+         retro_vkbd_mode = VKBD_MODE_BOTTOM;
+         last_vkey_pressed_time = -1;
+      }
+      else if (vkflag[RETRO_DEVICE_ID_JOYPAD_LEFT]
+            || vkflag[RETRO_DEVICE_ID_JOYPAD_RIGHT])
+      {
+         retro_vkbd_mode = VKBD_MODE_FULL;
+         last_vkey_pressed_time = -1;
+      }
    }
 
    /* Key press, RetroPad B joyports 1+2 / Keyboard Enter / Pointer */
    i = RETRO_DEVICE_ID_JOYPAD_B;
-   if (!vkflag[i] && ((joypad_bits[0] & (1 << i)) ||
-                      (joypad_bits[1] & (1 << i)) ||
-                      input_state_cb(0, RETRO_DEVICE_KEYBOARD, 0, RETROK_RETURN) ||
-                      input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_PRESSED)))
+   if (     !vkflag[i]
+         && (  (joypad_bits[0] & (1 << i))
+            || (joypad_bits[1] & (1 << i))
+            || input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_PRESSED)))
    {
       vkflag[i] = 1;
       if (vkey_active)
@@ -1546,10 +1630,10 @@ void input_vkbd(void)
       last_vkey_pressed_time = now;
    }
    else
-   if (vkflag[i] && (!(joypad_bits[0] & (1 << i)) &&
-                     !(joypad_bits[1] & (1 << i)) &&
-                     !input_state_cb(0, RETRO_DEVICE_KEYBOARD, 0, RETROK_RETURN) &&
-                     !input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_PRESSED)))
+   if (     vkflag[i]
+         && (  !(joypad_bits[0] & (1 << i))
+            && !(joypad_bits[1] & (1 << i))
+            && !input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_PRESSED)))
    {
       vkey_pressed = -1;
       vkflag[i] = 0;
@@ -1582,44 +1666,44 @@ void input_vkbd(void)
    /* Allow directions when key is not pressed */
    if (!vkflag[RETRO_DEVICE_ID_JOYPAD_B])
    {
-      if (!vkflag[RETRO_DEVICE_ID_JOYPAD_UP] && ((joypad_bits[0] & (1 << RETRO_DEVICE_ID_JOYPAD_UP)) ||
-                                                 (joypad_bits[1] & (1 << RETRO_DEVICE_ID_JOYPAD_UP)) ||
-                                                 input_state_cb(0, RETRO_DEVICE_KEYBOARD, 0, RETROK_UP)))
+      if (     !vkflag[RETRO_DEVICE_ID_JOYPAD_UP]
+            && (  (joypad_bits[0] & (1 << RETRO_DEVICE_ID_JOYPAD_UP))
+               || (joypad_bits[1] & (1 << RETRO_DEVICE_ID_JOYPAD_UP))))
          vkflag[RETRO_DEVICE_ID_JOYPAD_UP] = 1;
       else
-      if (vkflag[RETRO_DEVICE_ID_JOYPAD_UP] && (!(joypad_bits[0] & (1 << RETRO_DEVICE_ID_JOYPAD_UP)) &&
-                                                !(joypad_bits[1] & (1 << RETRO_DEVICE_ID_JOYPAD_UP)) &&
-                                                !input_state_cb(0, RETRO_DEVICE_KEYBOARD, 0, RETROK_UP)))
+      if (     vkflag[RETRO_DEVICE_ID_JOYPAD_UP]
+            && (  !(joypad_bits[0] & (1 << RETRO_DEVICE_ID_JOYPAD_UP))
+               && !(joypad_bits[1] & (1 << RETRO_DEVICE_ID_JOYPAD_UP))))
          vkflag[RETRO_DEVICE_ID_JOYPAD_UP] = 0;
 
-      if (!vkflag[RETRO_DEVICE_ID_JOYPAD_DOWN] && ((joypad_bits[0] & (1 << RETRO_DEVICE_ID_JOYPAD_DOWN)) ||
-                                                   (joypad_bits[1] & (1 << RETRO_DEVICE_ID_JOYPAD_DOWN)) ||
-                                                   input_state_cb(0, RETRO_DEVICE_KEYBOARD, 0, RETROK_DOWN)))
+      if (     !vkflag[RETRO_DEVICE_ID_JOYPAD_DOWN]
+            && (  (joypad_bits[0] & (1 << RETRO_DEVICE_ID_JOYPAD_DOWN))
+               || (joypad_bits[1] & (1 << RETRO_DEVICE_ID_JOYPAD_DOWN))))
          vkflag[RETRO_DEVICE_ID_JOYPAD_DOWN] = 1;
       else
-      if (vkflag[RETRO_DEVICE_ID_JOYPAD_DOWN] && (!(joypad_bits[0] & (1 << RETRO_DEVICE_ID_JOYPAD_DOWN)) &&
-                                                  !(joypad_bits[1] & (1 << RETRO_DEVICE_ID_JOYPAD_DOWN)) &&
-                                                  !input_state_cb(0, RETRO_DEVICE_KEYBOARD, 0, RETROK_DOWN)))
+      if (     vkflag[RETRO_DEVICE_ID_JOYPAD_DOWN]
+            && (  !(joypad_bits[0] & (1 << RETRO_DEVICE_ID_JOYPAD_DOWN))
+               && !(joypad_bits[1] & (1 << RETRO_DEVICE_ID_JOYPAD_DOWN))))
          vkflag[RETRO_DEVICE_ID_JOYPAD_DOWN] = 0;
 
-      if (!vkflag[RETRO_DEVICE_ID_JOYPAD_LEFT] && ((joypad_bits[0] & (1 << RETRO_DEVICE_ID_JOYPAD_LEFT)) ||
-                                                   (joypad_bits[1] & (1 << RETRO_DEVICE_ID_JOYPAD_LEFT)) ||
-                                                   input_state_cb(0, RETRO_DEVICE_KEYBOARD, 0, RETROK_LEFT)))
+      if (     !vkflag[RETRO_DEVICE_ID_JOYPAD_LEFT]
+            && (  (joypad_bits[0] & (1 << RETRO_DEVICE_ID_JOYPAD_LEFT))
+               || (joypad_bits[1] & (1 << RETRO_DEVICE_ID_JOYPAD_LEFT))))
          vkflag[RETRO_DEVICE_ID_JOYPAD_LEFT] = 1;
       else
-      if (vkflag[RETRO_DEVICE_ID_JOYPAD_LEFT] && (!(joypad_bits[0] & (1 << RETRO_DEVICE_ID_JOYPAD_LEFT)) &&
-                                                  !(joypad_bits[1] & (1 << RETRO_DEVICE_ID_JOYPAD_LEFT)) &&
-                                                  !input_state_cb(0, RETRO_DEVICE_KEYBOARD, 0, RETROK_LEFT)))
+      if (     vkflag[RETRO_DEVICE_ID_JOYPAD_LEFT]
+            && (  !(joypad_bits[0] & (1 << RETRO_DEVICE_ID_JOYPAD_LEFT))
+               && !(joypad_bits[1] & (1 << RETRO_DEVICE_ID_JOYPAD_LEFT))))
          vkflag[RETRO_DEVICE_ID_JOYPAD_LEFT] = 0;
 
-      if (!vkflag[RETRO_DEVICE_ID_JOYPAD_RIGHT] && ((joypad_bits[0] & (1 << RETRO_DEVICE_ID_JOYPAD_RIGHT)) ||
-                                                    (joypad_bits[1] & (1 << RETRO_DEVICE_ID_JOYPAD_RIGHT)) ||
-                                                    input_state_cb(0, RETRO_DEVICE_KEYBOARD, 0, RETROK_RIGHT)))
+      if (     !vkflag[RETRO_DEVICE_ID_JOYPAD_RIGHT]
+            && (  (joypad_bits[0] & (1 << RETRO_DEVICE_ID_JOYPAD_RIGHT))
+               || (joypad_bits[1] & (1 << RETRO_DEVICE_ID_JOYPAD_RIGHT))))
          vkflag[RETRO_DEVICE_ID_JOYPAD_RIGHT] = 1;
       else
-      if (vkflag[RETRO_DEVICE_ID_JOYPAD_RIGHT] && (!(joypad_bits[0] & (1 << RETRO_DEVICE_ID_JOYPAD_RIGHT)) &&
-                                                   !(joypad_bits[1] & (1 << RETRO_DEVICE_ID_JOYPAD_RIGHT)) &&
-                                                   !input_state_cb(0, RETRO_DEVICE_KEYBOARD, 0, RETROK_RIGHT)))
+      if (     vkflag[RETRO_DEVICE_ID_JOYPAD_RIGHT]
+            && (  !(joypad_bits[0] & (1 << RETRO_DEVICE_ID_JOYPAD_RIGHT))
+               && !(joypad_bits[1] & (1 << RETRO_DEVICE_ID_JOYPAD_RIGHT))))
          vkflag[RETRO_DEVICE_ID_JOYPAD_RIGHT] = 0;
    }
    else /* Release all directions when key is pressed */
@@ -1630,11 +1714,14 @@ void input_vkbd(void)
       vkflag[RETRO_DEVICE_ID_JOYPAD_RIGHT] = 0;
    }
 
-   if (vkflag[RETRO_DEVICE_ID_JOYPAD_UP] ||
-       vkflag[RETRO_DEVICE_ID_JOYPAD_DOWN] ||
-       vkflag[RETRO_DEVICE_ID_JOYPAD_LEFT] ||
-       vkflag[RETRO_DEVICE_ID_JOYPAD_RIGHT])
+   if (     vkflag[RETRO_DEVICE_ID_JOYPAD_UP]
+         || vkflag[RETRO_DEVICE_ID_JOYPAD_DOWN]
+         || vkflag[RETRO_DEVICE_ID_JOYPAD_LEFT]
+         || vkflag[RETRO_DEVICE_ID_JOYPAD_RIGHT])
    {
+      if (vkflag[RETRO_DEVICE_ID_JOYPAD_A])
+         return;
+
       /* Always enable vkey and disable pointer */
       vkey_active    = true;
       pointer_active = false;
@@ -1642,9 +1729,8 @@ void input_vkbd(void)
       if (let_go_of_direction)
          last_press_time = now;
 
-      if ((now - last_press_time > VKBD_MIN_HOLDING_TIME
-        && now - last_move_time > VKBD_MOVE_DELAY)
-        || let_go_of_direction)
+      if (     (now - last_press_time > VKBD_MIN_HOLDING_TIME && now - last_move_time > VKBD_MOVE_DELAY)
+            || let_go_of_direction)
       {
          bool searching = true;
          last_move_time = now;

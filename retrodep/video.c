@@ -23,6 +23,8 @@
 #include "libretro-core.h"
 #include "libretro-vkbd.h"
 
+extern void update_geometry(int mode);
+
 #if defined(__X128__)
 extern int c128_vdc;
 #endif
@@ -136,7 +138,7 @@ static void video_canvas_crop(struct video_canvas_s *canvas)
 #if defined(__X128__)
    if (canvas->videoconfig->rendermode == VIDEO_RENDER_RGBI_1X1)
    {
-      crop_top_border     = CROP_VDC_TOP_BORDER;
+      crop_top_border     = (retroh == 240) ? CROP_VDC_TOP_BORDER_NTSC : CROP_VDC_TOP_BORDER_PAL;
       crop_left_border    = CROP_VDC_LEFT_BORDER;
    }
 #elif defined(__XPET__)
@@ -349,17 +351,37 @@ void video_canvas_refresh(struct video_canvas_s *canvas,
       unsigned int xi, unsigned int yi,
       unsigned int w, unsigned int h)
 {
-#ifdef RETRO_DEBUG
-   printf("XS:%d YS:%d XI:%d YI:%d W:%d H:%d\n",xs,ys,xi,yi,w,h);
+#if defined(__X128__)
+   if (c128_vdc != canvas->index)
+      return;
 #endif
+#if defined(__XCBM2__) || defined(__XPET__)
+   /* Update whole rectangle (required for CRTC) */
+   xi     = 0;
+   yi     = 0;
+#endif
+
+   /* Skip bogus size */
+   if (!w || !h)
+      return;
+
+   /* Save rectangle size */
+   retrow = w;
+   retroh = h;
 
    video_canvas_render(
          canvas, (uint8_t *)&retro_bmp,
-         retrow, retroh,
-         retroXS, retroYS,
-         0, 0, /*xi, yi,*/
-         retrow * pix_bytes
+         w, h,
+         xs, ys,
+         xi, yi,
+         w * pix_bytes
    );
+
+   /* Update geometry if model or crop mode changes */
+   if ((defaultw == retrow && defaulth == retroh) && crop_id != crop_id_prev)
+      update_geometry(1);
+   else if (defaultw != retrow || defaulth != retroh)
+      update_geometry(0);
 
    /* Automatic crop */
    if (crop_id >= CROP_AUTO)
