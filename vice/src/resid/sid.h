@@ -32,6 +32,10 @@
 #include "extfilt.h"
 #include "pot.h"
 
+#ifdef __LIBRETRO__
+extern "C" int retro_audio_hard_disable;
+#endif
+
 namespace reSID
 {
 
@@ -222,11 +226,18 @@ void SID::clock()
     voice[i].wave.set_waveform_output();
   }
 
+#ifdef __LIBRETRO__
+  // No register read depends on the filters.
+  if (likely(!retro_audio_hard_disable)) {
+#endif
   // Clock filter.
   filter.clock(voice[0].output(), voice[1].output(), voice[2].output());
 
   // Clock external filter.
   extfilt.clock(filter.output());
+#ifdef __LIBRETRO__
+  }
+#endif
 
   // Pipelined writes on the MOS8580.
   if (unlikely(write_pipeline)) {
