@@ -53,9 +53,12 @@
 #include "ui.h"
 #include "vsync.h"
 
-#ifdef __LIBRETRO__
-#undef log_error
-#define log_error
+/* #define DEBUG_SCREENSHOT */
+
+#ifdef DEBUG_SCREENSHOT
+#define DBG(x) log_printf x
+#else
+#define DBG(x)
 #endif
 
 static log_t screenshot_log = LOG_DEFAULT;
@@ -68,13 +71,6 @@ static struct video_canvas_s *reopen_recording_canvas;
 static char *reopen_filename;
 static char *autosave_screenshot_format;
 
-/* #define DEBUG_SCREENSHOT */
-
-#ifdef DEBUG_SCREENSHOT
-#define DBG(x) log_printf x
-#else
-#define DBG(x)
-#endif
 
 /** \brief  Initialize module
  *
@@ -507,7 +503,6 @@ static void screenshot_auto_screenshot_vsync_callback(void *param)
  */
 void screenshot_ui_auto_screenshot(void)
 {
-#ifndef __LIBRETRO__
     if (monitor_is_inside_monitor()) {
         /* screenshot immediately if monitor is open */
         screenshot_auto_screenshot_vsync_callback((void *)ui_get_active_canvas());
@@ -515,5 +510,4 @@ void screenshot_ui_auto_screenshot(void)
         /* queue screenshot grab on vsync to avoid tearing */
         vsync_on_vsync_do(screenshot_auto_screenshot_vsync_callback, (void *)ui_get_active_canvas());
     }
-#endif
 }

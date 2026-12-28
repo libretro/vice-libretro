@@ -162,7 +162,6 @@ SOURCES_C_COMMON := \
     $(EMU)/rs232drv/rs232drv.c \
     $(EMU)/rs232drv/rs232net.c \
     $(EMU)/rs232drv/rsuser.c \
-    $(EMU)/screenshot.c \
     $(EMU)/snapshot.c \
     $(EMU)/socket.c \
     $(EMU)/sound.c \
@@ -436,6 +435,11 @@ SOURCES_C += \
 	$(RETRODEP)/uistatusbar.c \
 	$(RETRODEP)/video.c \
 	$(RETRODEP)/vsyncarch.c
+
+# stubs
+SOURCES_C += \
+    $(RETRODEP)/info.c \
+    $(RETRODEP)/screenshot.c
 
 SOURCES_C += \
 	$(DEPS_DIR)/libz/adler32.c \

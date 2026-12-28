@@ -143,7 +143,6 @@ SOURCES_C += \
 
 # stubs
 SOURCES_C += \
-    $(RETRODEP)/info.c \
     $(RETRODEP)/gfxoutputdrv/gfxoutput.c \
     $(RETRODEP)/monitor/asm6502.c \
     $(RETRODEP)/monitor/asm6809.c \
