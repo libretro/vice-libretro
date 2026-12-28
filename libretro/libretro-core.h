@@ -20,7 +20,11 @@
 #include "file/file_path.h"
 #include "retro_dirent.h"
 #include "encodings/utf.h"
+
+#ifdef NEED_STRCASESTR
 #include "compat/strcasestr.h"
+#define strcasestr compat_strcasestr
+#endif
 
 /* Log */
 #if defined(__ANDROID__) || defined(ANDROID)
@@ -426,9 +430,5 @@ struct vice_core_option_info
 #endif
 
 #define DISK_IMAGE_TYPE_FS 0xFFFF
-
-#ifdef NEED_STRCASESTR
-#define strcasestr compat_strcasestr
-#endif
 
 #endif /* LIBRETRO_CORE_H */
