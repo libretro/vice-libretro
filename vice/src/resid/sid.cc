@@ -824,11 +824,18 @@ void SID::clock(cycle_count delta_t)
     voice[i].wave.set_waveform_output(delta_t);
   }
 
+#ifdef __LIBRETRO__
+  // No register read depends on the filters.
+  if (likely(!retro_audio_hard_disable)) {
+#endif
   // Clock filter.
   filter.clock(delta_t, voice[0].output(), voice[1].output(), voice[2].output());
 
   // Clock external filter.
   extfilt.clock(delta_t, filter.output());
+#ifdef __LIBRETRO__
+  }
+#endif
 }
 
 
@@ -999,6 +1006,13 @@ int SID::clock_resample(cycle_count& delta_t, short* buf, int n, int interleave)
 
     sample_offset = next_sample_offset & FIXP_MASK;
 
+#ifdef __LIBRETRO__
+    if (unlikely(retro_audio_hard_disable)) {
+      buf[s*interleave] = 0;
+      continue;
+    }
+#endif
+
     int fir_offset = sample_offset*fir_RES >> FIXP_SHIFT;
     int fir_offset_rmd = sample_offset*fir_RES & FIXP_MASK;
     short* fir_start = fir + fir_offset*fir_N;
@@ -1065,6 +1079,13 @@ int SID::clock_resample_fastmem(cycle_count& delta_t, short* buf, int n, int int
     }
 
     sample_offset = next_sample_offset & FIXP_MASK;
+
+#ifdef __LIBRETRO__
+    if (unlikely(retro_audio_hard_disable)) {
+      buf[s*interleave] = 0;
+      continue;
+    }
+#endif
 
     int fir_offset = sample_offset*fir_RES >> FIXP_SHIFT;
     short* fir_start = fir + fir_offset*fir_N;

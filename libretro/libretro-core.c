@@ -51,6 +51,8 @@
 long retro_now = 0;
 unsigned retro_renderloop = 1;
 bool retro_sound_keep_alive = false;
+/* Set when the frontend never uses this instance's audio (resid/sid.cc) */
+int retro_audio_hard_disable = 0;
 
 /* VKBD */
 extern bool retro_vkbd;
@@ -8491,6 +8493,16 @@ void retro_run(void)
          column_key_state = toggle_state;
       }
 #endif
+   }
+
+   /* Skip ReSID's filters and resampling if the audio is never used, as in
+    * run-ahead's second instance, unless autoloadwarp is listening to it */
+   {
+      int av_enable = 0;
+
+      retro_audio_hard_disable = environ_cb(RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE, &av_enable)
+            && (av_enable & RETRO_AV_ENABLE_HARD_DISABLE_AUDIO)
+            && (!opt_autoloadwarp || (opt_autoloadwarp & AUTOLOADWARP_MUTE));
    }
 
    /* Input poll */
